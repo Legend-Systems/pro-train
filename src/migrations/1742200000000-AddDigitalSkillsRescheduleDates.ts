@@ -5,6 +5,8 @@ import { columnExists, tableExists } from '../database/migration-utils';
 /**
  * Admin-only personal exam window after a learner misses expectedDueDate.
  * Both columns stay NULL until an elevated admin explicitly reschedules.
+ *
+ * Idempotent — safe to run on production when these columns are still missing.
  */
 export class AddDigitalSkillsRescheduleDates1742200000000
     implements MigrationInterface

@@ -3,6 +3,21 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import type { DigitalSkillsClassification } from '../constants/digital-skills.constant';
 import { AdminDigitalSkillRatingDto } from './admin-digital-skills-report.dto';
 
+/** One training video attached to a weak-skill plan item. */
+export class DigitalSkillsPlanVideoDto {
+    @ApiProperty()
+    materialId: number;
+
+    @ApiProperty()
+    materialTitle: string;
+
+    @ApiPropertyOptional({ nullable: true })
+    originalName: string | null;
+
+    @ApiPropertyOptional({ nullable: true })
+    materialUrl: string | null;
+}
+
 /** One assigned module on a Digital Skills training plan. */
 export class DigitalSkillsPlanItemDto {
     @ApiProperty()
@@ -25,6 +40,13 @@ export class DigitalSkillsPlanItemDto {
 
     @ApiPropertyOptional({ nullable: true })
     materialTitle: string | null;
+
+    @ApiProperty({
+        type: [DigitalSkillsPlanVideoDto],
+        description:
+            'Skill videos assigned from low self-assessment ratings. Not booked to a day.',
+    })
+    videos: DigitalSkillsPlanVideoDto[];
 
     @ApiPropertyOptional({ nullable: true })
     testId: number | null;

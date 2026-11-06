@@ -214,6 +214,8 @@ export const DIGITAL_SKILLS_WEAK_LEVELS: readonly number[] = [1, 2];
 
 export const DIGITAL_SKILLS_MODULE_TITLE_PREFIX = 'Digital Skills Module — ';
 
+/** Skill-to-video mapping (Excel now; Word / Explorer later) lives in digital-skills-videos.constant.ts. */
+
 export const DIGITAL_SKILLS_CHECK_TITLE_PREFIX = 'Digital Skills Check — ';
 
 export const DIGITAL_SKILLS_KNOWLEDGE_TEST_DURATION_MINUTES = 15;

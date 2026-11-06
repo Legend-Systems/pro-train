@@ -398,6 +398,7 @@ export class EngagementService {
                 courseTitle: view.course?.title ?? 'Course',
                 openCount: Number(view.openCount),
                 downloadCount: Number(view.downloadCount),
+                materialType: view.material?.type ?? null,
                 lastViewedAt: this.toIso(view.lastViewedAt ?? view.viewedAt),
             }));
     }

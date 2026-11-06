@@ -37,6 +37,7 @@ export interface MaterialActivityRow {
     readonly courseTitle: string;
     readonly openCount: number;
     readonly downloadCount: number;
+    readonly materialType: string | null;
     readonly lastViewedAt: string | null;
 }
 

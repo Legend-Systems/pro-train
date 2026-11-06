@@ -42,6 +42,14 @@ export class DigitalSkillsAssignment {
     @Column({ type: 'int', nullable: true })
     materialId?: number | null;
 
+    /**
+     * Extra training videos (Excel, later Word / Explorer) assigned for this
+     * weak skill. Kept on the existing unique (userId, skillKey) row so test
+     * booking is unchanged.
+     */
+    @Column({ type: 'json', nullable: true })
+    videoMaterialIds?: number[] | null;
+
     @Column({ type: 'int', nullable: true })
     testId?: number | null;
 

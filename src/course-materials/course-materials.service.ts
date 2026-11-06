@@ -1135,7 +1135,8 @@ export class CourseMaterialsService {
     }
 
     /**
-     * File materials count as downloads. Links and videos count only when the
+     * File and video materials count as downloads (Excel training videos are
+     * tracked in Material Engagement). External links stay as opens unless the
      * client explicitly sends a download.
      */
     private countsAsDownload(
@@ -1145,7 +1146,7 @@ export class CourseMaterialsService {
         if (interaction === MaterialInteraction.DOWNLOAD) {
             return true;
         }
-        return type !== MaterialType.LINK && type !== MaterialType.VIDEO;
+        return type !== MaterialType.LINK;
     }
 
     /**

@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { Answer } from '../answers/entities/answer.entity';
 import { CommunicationsModule } from '../communications/communications.module';
 import { CourseMaterial } from '../course-materials/entities/course-material.entity';
+import { MediaFile } from '../media-manager/entities/media-manager.entity';
 import { Result } from '../results/entities/result.entity';
 import { TestInvitation } from '../test/entities/test-invitation.entity';
 import { Test } from '../test/entities/test.entity';
@@ -27,6 +28,7 @@ import { DigitalSkillsPlanService } from './services/digital-skills-plan.service
             Result,
             Answer,
             CourseMaterial,
+            MediaFile,
             DigitalSkillsAssignment,
             TestInvitation,
         ]),

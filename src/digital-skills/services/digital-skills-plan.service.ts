@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, Like, Repository } from 'typeorm';
 
 import { Answer } from '../../answers/entities/answer.entity';
 import type { TestResultCreatedEvent } from '../../common/events/test-result-created.event';
@@ -17,7 +17,17 @@ import {
     digitalSkillsCheckTitle,
     digitalSkillsModuleTitle,
 } from '../constants/digital-skills.constant';
-import { DigitalSkillsPlanDto, DigitalSkillsPlanItemDto } from '../dto/digital-skills-plan.dto';
+import {
+    DIGITAL_SKILLS_VIDEO_TITLE_PREFIX,
+    originalNamesForSkillKey,
+    parseVideoMaterialIds,
+    videoMaterialIdsEqual,
+} from '../constants/digital-skills-videos.constant';
+import {
+    DigitalSkillsPlanDto,
+    DigitalSkillsPlanItemDto,
+    DigitalSkillsPlanVideoDto,
+} from '../dto/digital-skills-plan.dto';
 import { DigitalSkillsAssignment } from '../entities/digital-skills-assignment.entity';
 import { getUtcDayBounds } from '../../test/utils/exam-window.util';
 import { DigitalSkillsBookingService } from './digital-skills-booking.service';
@@ -42,6 +52,9 @@ interface ResolvedRating {
  * Assigns weak-area modules after the Digital Skills survey and builds
  * the learner / admin training plan. Follow-up exam scores never rewrite
  * the 1–6 baseline ratings.
+ *
+ * Excel (and later Word / Explorer) videos are stored on the same assignment
+ * rows and shown in the Recommended Training Plan. They are not booked to a day.
  */
 @Injectable()
 export class DigitalSkillsPlanService {
@@ -133,6 +146,12 @@ export class DigitalSkillsPlanService {
             `Assigned ${weakRatings.length} Digital Skills modules to ${event.userId}`,
         );
 
+        // Videos attach to the same assignment rows. They are never booked to a day.
+        const assignedRows = await this.assignmentRepository.find({
+            where: { userId: event.userId },
+        });
+        await this.syncAssignedVideos(assignedRows);
+
         if (weakRatings.length === 0) {
             return;
         }
@@ -165,11 +184,18 @@ export class DigitalSkillsPlanService {
     async getAssignedMaterialIds(userId: string): Promise<number[]> {
         const rows = await this.assignmentRepository.find({
             where: { userId },
-            select: ['materialId'],
+            select: ['materialId', 'videoMaterialIds'],
         });
-        return rows
-            .map(row => row.materialId)
-            .filter((materialId): materialId is number => typeof materialId === 'number');
+        const assigned = new Set<number>();
+        for (const row of rows) {
+            if (typeof row.materialId === 'number') {
+                assigned.add(row.materialId);
+            }
+            for (const videoId of parseVideoMaterialIds(row.videoMaterialIds)) {
+                assigned.add(videoId);
+            }
+        }
+        return [...assigned];
     }
 
     /**
@@ -262,6 +288,8 @@ export class DigitalSkillsPlanService {
             where: { userId },
             order: { skillGroup: 'ASC', skillTitle: 'ASC' },
         });
+        // Catch-up for learners assessed before the video catalogue existed.
+        await this.syncAssignedVideos(assignments);
         if (
             baseline &&
             orgId &&
@@ -341,7 +369,10 @@ export class DigitalSkillsPlanService {
         materialId: number,
         assignedMaterialIds: readonly number[],
     ): boolean {
-        if (title.startsWith(DIGITAL_SKILLS_MODULE_TITLE_PREFIX)) {
+        const isAssignedOnlyTitle =
+            title.startsWith(DIGITAL_SKILLS_MODULE_TITLE_PREFIX) ||
+            title.startsWith(DIGITAL_SKILLS_VIDEO_TITLE_PREFIX);
+        if (isAssignedOnlyTitle) {
             return assignedMaterialIds.includes(materialId);
         }
         return true;
@@ -479,13 +510,17 @@ export class DigitalSkillsPlanService {
                     .filter((testId): testId is number => typeof testId === 'number'),
             ),
         ];
-        const materialIds = [
+        const moduleMaterialIds = [
             ...new Set(
                 rows
                     .map(row => row.materialId)
                     .filter((materialId): materialId is number => typeof materialId === 'number'),
             ),
         ];
+        const videoMaterialIds = [
+            ...new Set(rows.flatMap(row => parseVideoMaterialIds(row.videoMaterialIds))),
+        ];
+        const materialIds = [...new Set([...moduleMaterialIds, ...videoMaterialIds])];
 
         const [tests, materials, latestResults] = await Promise.all([
             testIds.length > 0
@@ -497,7 +532,7 @@ export class DigitalSkillsPlanService {
             materialIds.length > 0
                 ? this.materialRepository.find({
                       where: { materialId: In(materialIds) },
-                      select: ['materialId', 'title'],
+                      relations: ['mediaFile'],
                   })
                 : [],
             testIds.length > 0
@@ -523,13 +558,11 @@ export class DigitalSkillsPlanService {
                 ] => [test.testId, test],
             ),
         );
-        const materialById = new Map<number, Pick<CourseMaterial, 'materialId' | 'title'>>(
-            materials.map(
-                (material): [number, Pick<CourseMaterial, 'materialId' | 'title'>] => [
-                    material.materialId,
-                    material,
-                ],
-            ),
+        const materialById = new Map<number, CourseMaterial>(
+            materials.map((material): [number, CourseMaterial] => [
+                material.materialId,
+                material,
+            ]),
         );
         const latestByUserTest = new Map<string, { percentage: number; passed: boolean }>();
         for (const result of latestResults) {
@@ -563,6 +596,10 @@ export class DigitalSkillsPlanService {
                 levelLabel: labelByLevel.get(row.level as 1 | 2 | 3 | 4 | 5 | 6) ?? String(row.level),
                 materialId: row.materialId ?? null,
                 materialTitle: material?.title ?? null,
+                videos: this.toPlanVideos(
+                    parseVideoMaterialIds(row.videoMaterialIds),
+                    materialById,
+                ),
                 testId: row.testId ?? null,
                 testTitle: test?.title ?? null,
                 examStartDate: test?.examStartDate ?? null,
@@ -573,6 +610,120 @@ export class DigitalSkillsPlanService {
                 expectedDueDate: row.expectedDueDate ?? null,
                 rescheduledStartDate: row.rescheduledStartDate ?? null,
                 rescheduledExamEndDate: row.rescheduledExamEndDate ?? null,
+            };
+        });
+    }
+
+    /**
+     * Production-safe backfill: writes videoMaterialIds on existing assignment
+     * rows only. Does not recreate plans, change due dates, book tests, or email.
+     */
+    async backfillVideoMaterialIds(): Promise<{
+        readonly userCount: number;
+        readonly updatedRowCount: number;
+    }> {
+        const rows = await this.assignmentRepository.find({
+            order: { userId: 'ASC', skillKey: 'ASC' },
+        });
+        const userIds = [...new Set(rows.map(row => row.userId))];
+        const updatedRowCount = await this.syncAssignedVideos(rows);
+        return {
+            userCount: userIds.length,
+            updatedRowCount,
+        };
+    }
+
+    /**
+     * Attaches catalogue videos for each weak skill. Skips skills with no
+     * mapped videos (Word / Explorer until those files are published).
+     * Returns how many assignment rows were updated.
+     */
+    private async syncAssignedVideos(
+        rows: DigitalSkillsAssignment[],
+    ): Promise<number> {
+        if (rows.length === 0) {
+            return 0;
+        }
+
+        const videoMap = await this.loadVideoMaterialMap();
+        const changed: DigitalSkillsAssignment[] = [];
+        for (const row of rows) {
+            const expectedNames = originalNamesForSkillKey(row.skillKey);
+            const currentIds = parseVideoMaterialIds(row.videoMaterialIds);
+            if (expectedNames.length === 0) {
+                if (currentIds.length > 0) {
+                    row.videoMaterialIds = [];
+                    changed.push(row);
+                }
+                continue;
+            }
+
+            const nextIds = this.resolveVideoIds(row.skillKey, videoMap);
+            if (nextIds.length === 0) {
+                continue;
+            }
+            if (videoMaterialIdsEqual(currentIds, nextIds)) {
+                continue;
+            }
+            row.videoMaterialIds = nextIds;
+            changed.push(row);
+        }
+
+        if (changed.length === 0) {
+            return 0;
+        }
+        await this.assignmentRepository.save(changed);
+        return changed.length;
+    }
+
+    private async loadVideoMaterialMap(): Promise<Map<string, number>> {
+        const materials = await this.materialRepository.find({
+            where: {
+                courseId: DIGITAL_SKILLS_COURSE_ID,
+                title: Like(`${DIGITAL_SKILLS_VIDEO_TITLE_PREFIX}%`),
+            },
+            relations: ['mediaFile'],
+        });
+        const mapped = new Map<string, number>();
+        const newestFirst = [...materials].sort(
+            (left, right) => right.materialId - left.materialId,
+        );
+        for (const material of newestFirst) {
+            const originalName = material.mediaFile?.originalName;
+            if (!originalName || mapped.has(originalName)) {
+                continue;
+            }
+            mapped.set(originalName, material.materialId);
+        }
+        return mapped;
+    }
+
+    private resolveVideoIds(
+        skillKey: string,
+        videoMap: ReadonlyMap<string, number>,
+    ): number[] {
+        const ids: number[] = [];
+        for (const originalName of originalNamesForSkillKey(skillKey)) {
+            const materialId = videoMap.get(originalName);
+            if (typeof materialId === 'number' && !ids.includes(materialId)) {
+                ids.push(materialId);
+            }
+        }
+        return ids;
+    }
+
+    private toPlanVideos(
+        videoIds: readonly number[],
+        materialById: ReadonlyMap<number, CourseMaterial>,
+    ): DigitalSkillsPlanVideoDto[] {
+        return videoIds.map(materialId => {
+            const material = materialById.get(materialId);
+            return {
+                materialId,
+                materialTitle: material?.title ?? 'Training video',
+                originalName: material?.mediaFile?.originalName ?? null,
+                materialUrl:
+                    material?.mediaFile?.url ?? material?.externalUrl ?? null,
             };
         });
     }
