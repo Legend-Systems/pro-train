@@ -22,8 +22,10 @@
         "script:backfill-training-sessions": "ts-node -r tsconfig-paths/register src/scripts/backfill-training-sessions-from-attempts.ts",
         "script:setup-digital-skills": "ts-node -r tsconfig-paths/register src/scripts/setup-digital-skills-assessment.ts",
         "script:setup-digital-skills-modules": "ts-node -r tsconfig-paths/register src/scripts/setup-digital-skills-modules.ts",
+        "script:setup-digital-skills-videos": "ts-node -r tsconfig-paths/register src/scripts/setup-digital-skills-videos.ts",
         "typeorm": "typeorm-ts-node-commonjs -d src/data-source.ts",
         "typeorm:migration:run": "yarn typeorm migration:run",
+        "typeorm:migration:show": "yarn typeorm migration:show",
         "typeorm:migration:revert": "yarn typeorm migration:revert"
     },
     "dependencies": {

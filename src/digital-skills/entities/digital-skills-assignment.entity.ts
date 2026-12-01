@@ -42,6 +42,14 @@ export class DigitalSkillsAssignment {
     @Column({ type: 'int', nullable: true })
     materialId?: number | null;
 
+    /**
+     * Extra training videos (Excel, later Word / Explorer) assigned for this
+     * weak skill. Kept on the existing unique (userId, skillKey) row so test
+     * booking is unchanged.
+     */
+    @Column({ type: 'json', nullable: true })
+    videoMaterialIds?: number[] | null;
+
     @Column({ type: 'int', nullable: true })
     testId?: number | null;
 
@@ -51,6 +59,20 @@ export class DigitalSkillsAssignment {
     /** Calendar day the learner is expected to finish this booked check. */
     @Column({ type: 'datetime', nullable: true })
     expectedDueDate?: Date | null;
+
+    /**
+     * Admin-only personal window start after the learner missed expectedDueDate.
+     * Remains NULL until Master Admin / Owner / Admin explicitly reschedules.
+     */
+    @Column({ type: 'datetime', nullable: true })
+    rescheduledStartDate?: Date | null;
+
+    /**
+     * Admin-only personal window end after the learner missed expectedDueDate.
+     * Remains NULL until Master Admin / Owner / Admin explicitly reschedules.
+     */
+    @Column({ type: 'datetime', nullable: true })
+    rescheduledExamEndDate?: Date | null;
 
     /** Set after the booking email for this row is queued. Prevents duplicates. */
     @Column({ type: 'datetime', nullable: true })

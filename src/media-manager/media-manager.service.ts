@@ -1039,8 +1039,11 @@ export class MediaManagerService {
             const bucket = this.storage.bucket(this.bucketName);
             const gcsFile = bucket.file(filename);
 
-            // Upload without per-object ACLs (UBLA buckets use bucket-level IAM instead)
+            // Upload without per-object ACLs (UBLA buckets use bucket-level IAM instead).
+            // resumable: false — Multer already holds the full buffer; avoid GCS resumable
+            // uploads which can fail with TLS protocol errors on larger local transfers.
             await gcsFile.save(file.buffer, {
+                resumable: false,
                 metadata: {
                     contentType: file.mimetype,
                 },

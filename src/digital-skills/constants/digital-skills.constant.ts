@@ -214,6 +214,8 @@ export const DIGITAL_SKILLS_WEAK_LEVELS: readonly number[] = [1, 2];
 
 export const DIGITAL_SKILLS_MODULE_TITLE_PREFIX = 'Digital Skills Module — ';
 
+/** Skill-to-video mapping (Excel now; Word / Explorer later) lives in digital-skills-videos.constant.ts. */
+
 export const DIGITAL_SKILLS_CHECK_TITLE_PREFIX = 'Digital Skills Check — ';
 
 export const DIGITAL_SKILLS_KNOWLEDGE_TEST_DURATION_MINUTES = 15;
@@ -230,6 +232,13 @@ export function digitalSkillsModuleTitle(skillTitle: string): string {
 /** Knowledge-test title for one skill module. */
 export function digitalSkillsCheckTitle(skillTitle: string): string {
     return `${DIGITAL_SKILLS_CHECK_TITLE_PREFIX}${skillTitle}`;
+}
+
+/** True when the test is the course-50 baseline survey (31 skill ratings). */
+export function isDigitalSkillsSelfAssessment(
+    title: string | null | undefined,
+): boolean {
+    return title === DIGITAL_SKILLS_TEST_TITLE;
 }
 
 /** True when the test is a Digital Skills follow-up exam, not the survey. */

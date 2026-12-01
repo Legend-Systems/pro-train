@@ -41,6 +41,19 @@ export class TokenManagerService {
         { userId: string; expiresAt: number }
     >();
 
+    /**
+     * Previous refresh token → the pair that replaced it.
+     * Two tabs can present the same refresh token within a few seconds of each
+     * other. Returning the pair already issued avoids a 401 that the loser
+     * would treat as "session dead" and then delete for every tab.
+     */
+    private readonly rotatedRefreshTokens = new Map<
+        string,
+        { userId: string; tokenPair: TokenPair; expiresAt: number }
+    >();
+
+    private readonly rotationGraceMs = 30_000;
+
     // Store password reset and email verification tokens
     private readonly specialTokens = new Map<string, SpecialTokenData>();
 
@@ -353,6 +366,26 @@ export class TokenManagerService {
         return { userId: tokenData.userId, isValid: true };
     }
 
+    /**
+     * User id for a live refresh token, or for one rotated within the grace window.
+     */
+    resolveRefreshUserId(token: string): string | null {
+        const current = this.validateRefreshToken(token);
+        if (current.isValid) {
+            return current.userId;
+        }
+
+        const rotated = this.rotatedRefreshTokens.get(token);
+        if (!rotated || rotated.expiresAt < Date.now()) {
+            if (rotated) {
+                this.rotatedRefreshTokens.delete(token);
+            }
+            return null;
+        }
+
+        return rotated.userId;
+    }
+
     async refreshAccessToken(
         refreshToken: string,
         user: {
@@ -364,6 +397,15 @@ export class TokenManagerService {
             branchId?: string;
         },
     ): Promise<TokenPair> {
+        const rotated = this.rotatedRefreshTokens.get(refreshToken);
+        if (
+            rotated &&
+            rotated.expiresAt >= Date.now() &&
+            rotated.userId === user.id
+        ) {
+            return rotated.tokenPair;
+        }
+
         const validation = this.validateRefreshToken(refreshToken);
 
         if (!validation.isValid || validation.userId !== user.id) {
@@ -372,18 +414,30 @@ export class TokenManagerService {
 
         const newTokenPair = await this.generateTokenPair(user);
         this.refreshTokens.delete(refreshToken);
+        this.rotatedRefreshTokens.set(refreshToken, {
+            userId: user.id,
+            tokenPair: newTokenPair,
+            expiresAt: Date.now() + this.rotationGraceMs,
+        });
 
         return newTokenPair;
     }
 
     revokeRefreshToken(token: string): void {
         this.refreshTokens.delete(token);
+        this.rotatedRefreshTokens.delete(token);
     }
 
     revokeAllUserTokens(userId: string): void {
         for (const [token, data] of this.refreshTokens.entries()) {
             if (data.userId === userId) {
                 this.refreshTokens.delete(token);
+            }
+        }
+
+        for (const [token, data] of this.rotatedRefreshTokens.entries()) {
+            if (data.userId === userId) {
+                this.rotatedRefreshTokens.delete(token);
             }
         }
 
@@ -405,6 +459,12 @@ export class TokenManagerService {
         for (const [token, data] of this.specialTokens.entries()) {
             if (data.expiresAt < now) {
                 this.specialTokens.delete(token);
+            }
+        }
+
+        for (const [token, data] of this.rotatedRefreshTokens.entries()) {
+            if (data.expiresAt < now) {
+                this.rotatedRefreshTokens.delete(token);
             }
         }
     }

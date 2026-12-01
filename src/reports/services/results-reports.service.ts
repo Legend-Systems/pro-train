@@ -1009,15 +1009,24 @@ export class ResultsReportsService {
         };
     }
 
+    /**
+     * Grade bands for the Score Distribution chart (A–F).
+     *
+     * Root cause of “everything is F”: this used to bucket on `r.score` (raw
+     * points, e.g. 0–50 on a short quiz). Nearly all raw scores fall under 60,
+     * so A–D stayed at 0 and F absorbed every result. Grade bands are defined
+     * as percentages (see ScoreDistributionReportDto), so we bucket on
+     * `r.percentage` (0–100) instead — same approach as test.service stats.
+     */
     private async getGlobalScoreDistribution(): Promise<ScoreDistributionReportDto> {
         const distributionQuery = this.resultRepository
             .createQueryBuilder('r')
             .select([
-                'COUNT(CASE WHEN r.score >= 90 THEN 1 END) as a_grade',
-                'COUNT(CASE WHEN r.score >= 80 AND r.score < 90 THEN 1 END) as b_grade',
-                'COUNT(CASE WHEN r.score >= 70 AND r.score < 80 THEN 1 END) as c_grade',
-                'COUNT(CASE WHEN r.score >= 60 AND r.score < 70 THEN 1 END) as d_grade',
-                'COUNT(CASE WHEN r.score < 60 THEN 1 END) as f_grade',
+                'COUNT(CASE WHEN r.percentage >= 90 THEN 1 END) as a_grade',
+                'COUNT(CASE WHEN r.percentage >= 80 AND r.percentage < 90 THEN 1 END) as b_grade',
+                'COUNT(CASE WHEN r.percentage >= 70 AND r.percentage < 80 THEN 1 END) as c_grade',
+                'COUNT(CASE WHEN r.percentage >= 60 AND r.percentage < 70 THEN 1 END) as d_grade',
+                'COUNT(CASE WHEN r.percentage < 60 THEN 1 END) as f_grade',
             ]);
         await this.reportAudienceService.omitFromQuery(
             distributionQuery,
