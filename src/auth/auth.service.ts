@@ -951,18 +951,17 @@ export class AuthService {
         const { refreshToken } = refreshTokenDto;
 
         try {
-            // Validate refresh token
-            const validation =
-                this.tokenManagerService.validateRefreshToken(refreshToken);
+            const userId =
+                this.tokenManagerService.resolveRefreshUserId(refreshToken);
 
-            if (!validation.isValid) {
+            if (!userId) {
                 throw new UnauthorizedException(
                     'Invalid or expired refresh token',
                 );
             }
 
             // Find user by ID from refresh token
-            const user = await this.userService.findById(validation.userId);
+            const user = await this.userService.findById(userId);
             if (!user) {
                 throw new UnauthorizedException('User not found');
             }
