@@ -2,6 +2,7 @@ import {
     Injectable,
     NotFoundException,
     BadRequestException,
+    ConflictException,
     ForbiddenException,
     Inject,
     Logger,
@@ -1015,6 +1016,38 @@ export class UserService {
         return user;
     }
 
+    /**
+     * Rejects a username already held by a different account.
+     * Compared case-insensitively and across all statuses to mirror the
+     * IDX_USER_USERNAME unique index and case-insensitive sign-in lookup; the
+     * target's own row is excluded so a user may change only the casing.
+     */
+    private async assertUsernameAvailableForUser(
+        username: string,
+        userId: string,
+    ): Promise<void> {
+        const trimmed = username.trim();
+        if (!trimmed) {
+            return;
+        }
+
+        const conflictingUser = await this.retryService.executeDatabase(
+            async () =>
+                this.userRepository
+                    .createQueryBuilder('user')
+                    .where('LOWER(user.username) = LOWER(:username)', {
+                        username: trimmed,
+                    })
+                    .andWhere('user.id != :userId', { userId })
+                    .getOne(),
+        );
+
+        if (conflictingUser) {
+            this.logger.warn(`Username already exists: ${trimmed}`);
+            throw new ConflictException('Username already in use');
+        }
+    }
+
     async findOne(id: string): Promise<User | null> {
         return this.retryService.executeDatabase(async () => {
             // Check cache first - note: using global scope for findOne
@@ -1452,6 +1485,10 @@ export class UserService {
 
         // Admin updates must resolve users the same way as GET /user/admin/:id (any status).
         const existingUser = await this.findUserForAdminUpdate(id, scope);
+
+        if (updateData.username !== undefined) {
+            await this.assertUsernameAvailableForUser(updateData.username, id);
+        }
 
         // Only Master Admin and Owner may toggle active/inactive status.
         if (status !== undefined) {
