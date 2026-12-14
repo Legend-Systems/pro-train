@@ -36,7 +36,11 @@ import { OrgBranchScope } from '../auth/decorators/org-branch-scope.decorator';
 import { ResolvedLocale } from '../locale/resolved-locale.decorator';
 import { TestService } from './test.service';
 import { QuizDocumentParserService } from './services/quiz-document-parser.service';
+import { AiDocumentParseService } from '../ai/services/ai-document-parse.service';
+import { AiFeatureFlagsService } from '../ai/services/ai-feature-flags.service';
+import { AiFeature } from '../ai/ai.constants';
 import { CreateTestDto } from './dto/create-test.dto';
+import type { ParsedQuizDocument } from './utils/quiz-document-parser';
 import { UpdateTestDto } from './dto/update-test.dto';
 import { TestFilterDto } from './dto/test-filter.dto';
 import {
@@ -65,6 +69,8 @@ export class TestController {
     constructor(
         private readonly testService: TestService,
         private readonly quizDocumentParserService: QuizDocumentParserService,
+        private readonly aiDocumentParseService: AiDocumentParseService,
+        private readonly aiFeatureFlagsService: AiFeatureFlagsService,
     ) {}
 
     @Post()
@@ -301,6 +307,12 @@ export class TestController {
             'Accepts .docx, .csv, or .txt quiz templates and returns title, description, options, and answers.',
         operationId: 'parseQuizDocument',
     })
+    @ApiQuery({
+        name: 'aiFallback',
+        required: false,
+        description:
+            'When true, use AI extraction if the deterministic parser finds no questions',
+    })
     @ApiBody({
         schema: {
             type: 'object',
@@ -310,6 +322,10 @@ export class TestController {
                     type: 'string',
                     format: 'binary',
                     description: 'Quiz document (.docx, .csv, or .txt)',
+                },
+                aiFallback: {
+                    type: 'string',
+                    description: 'Optional multipart field: true to enable AI fallback',
                 },
             },
         },
@@ -321,23 +337,93 @@ export class TestController {
     async parseDocument(
         @UploadedFile() file: Express.Multer.File,
         @OrgBranchScope() scope: OrgBranchScope,
+        @Query('aiFallback') aiFallbackQuery?: string,
+        @Body('aiFallback') aiFallbackBody?: string | boolean,
     ): Promise<StandardApiResponse> {
         if (!file) {
             throw new BadRequestException('file is required');
         }
 
+        const aiFallback = this.isTruthyFlag(aiFallbackQuery ?? aiFallbackBody);
+
         this.logger.log(
-            `Parsing quiz document for user ${scope.userId}: ${file.originalname}`,
+            `Parsing quiz document for user ${scope.userId}: ${file.originalname} (aiFallback=${aiFallback})`,
         );
 
         const parsed =
-            await this.quizDocumentParserService.parseUploadedFile(file);
+            await this.quizDocumentParserService.parseUploadedFile(file, {
+                allowEmptyQuestions: aiFallback,
+            });
+
+        if (parsed.questions.length === 0 && aiFallback && scope.orgId) {
+            const enabled = await this.aiFeatureFlagsService.isEnabled(
+                scope.orgId,
+                AiFeature.DOCUMENT_PARSE,
+            );
+            if (enabled) {
+                const rawText =
+                    await this.quizDocumentParserService.extractRawText(file);
+                const extracted =
+                    await this.aiDocumentParseService.extractQuestionsFromText({
+                        orgId: scope.orgId,
+                        userId: scope.userId,
+                        rawText,
+                    });
+
+                const aiParsed: ParsedQuizDocument = {
+                    title: extracted.title || parsed.title || 'Imported Test',
+                    description:
+                        extracted.description ||
+                        parsed.description ||
+                        'Extracted via AI document fallback',
+                    questions: extracted.questions.map((q, index) => ({
+                        questionText: q.questionText,
+                        questionType: 'multiple_choice' as const,
+                        points: q.points,
+                        orderIndex: index + 1,
+                        options: q.options.map((opt) => ({
+                            optionText: opt.optionText,
+                            isCorrect: opt.isCorrect,
+                            orderIndex: opt.orderIndex,
+                        })),
+                        explanation: q.explanation,
+                    })),
+                    keyTopics: [],
+                    summary: 'AI document fallback extraction',
+                    difficulty: 'intermediate',
+                    rawTextPreview: rawText.slice(0, 500),
+                };
+
+                return {
+                    success: true,
+                    message: `Extracted ${aiParsed.questions.length} questions via AI fallback`,
+                    data: aiParsed,
+                };
+            }
+        }
+
+        if (parsed.questions.length === 0) {
+            throw new BadRequestException(
+                `No questions were found in "${file.originalname}". Check that the file matches the ProTrain quiz template.`,
+            );
+        }
 
         return {
             success: true,
             message: `Extracted ${parsed.questions.length} questions from document`,
             data: parsed,
         };
+    }
+
+    private isTruthyFlag(value: string | boolean | undefined): boolean {
+        if (typeof value === 'boolean') {
+            return value;
+        }
+        if (!value) {
+            return false;
+        }
+        const normalised = value.toString().trim().toLowerCase();
+        return normalised === 'true' || normalised === '1' || normalised === 'yes';
     }
 
     @Get()

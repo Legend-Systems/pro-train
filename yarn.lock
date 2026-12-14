@@ -6642,6 +6642,11 @@ onetime@^5.1.0, onetime@^5.1.2:
   dependencies:
     mimic-fn "^2.1.0"
 
+openai@^7.72.0:
+  version "7.72.0"
+  resolved "https://registry.yarnpkg.com/openai/-/openai-7.72.0.tgz#fd46b00b483b0dc9db462ce69e094a185dda9474"
+  integrity sha512-/izgOUJSZyWCQSiQ5rQRVDC2MUUm7cb7+nONaInzetMQ6/XObIXceVcbNUNFqsdCY4rMYqfkpffrfgo8sZv1jg==
+
 option@~0.2.1:
   version "0.2.4"
   resolved "https://registry.yarnpkg.com/option/-/option-0.2.4.tgz#fd475cdf98dcabb3cb397a3ba5284feb45edbfe4"

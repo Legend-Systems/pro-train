@@ -1,11 +1,11 @@
 # OpenAI Integration Plan for ProTrain
 
-**Status:** Planning only — no implementation in this document  
-**Date:** 1 September 2026  
+**Status:** Implemented (Phases 0–3) — see [ai-implementation-status.md](./ai-implementation-status.md)  
+**Date:** 1 September 2026 (plan); implementation updated 10 December 2026  
 **Scope:** NestJS backend (`pro-train`), Next.js web (`protrain-client`), Expo mobile (`protrain-mobile`)  
 **Preferred provider:** OpenAI (Responses API + Structured Outputs)
 
-This is a platform-wide plan. AI calls must live in the backend. Web and mobile consume the same APIs.
+This document remains the design reference. AI calls live in the backend. Web and mobile consume the same APIs.
 
 ---
 

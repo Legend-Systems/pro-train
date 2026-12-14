@@ -152,6 +152,33 @@ export class Answer {
     @IsString()
     feedback?: string;
 
+    @Column({ type: 'decimal', precision: 5, scale: 2, nullable: true })
+    @ApiProperty({
+        description: 'AI-suggested points for open-ended answers (admin review)',
+        example: 3.5,
+        required: false,
+    })
+    @IsOptional()
+    @IsNumber()
+    aiSuggestedPoints?: number | null;
+
+    @Column('text', { nullable: true })
+    @ApiProperty({
+        description: 'AI-suggested feedback for open-ended answers',
+        required: false,
+    })
+    @IsOptional()
+    @IsString()
+    aiSuggestedFeedback?: string | null;
+
+    @Column({ default: false })
+    @ApiProperty({
+        description: 'Whether an admin should review the AI grade suggestion',
+        example: false,
+    })
+    @IsBoolean()
+    needsAdminReview: boolean;
+
     @CreateDateColumn()
     @ApiProperty({
         description: 'Answer submission timestamp',

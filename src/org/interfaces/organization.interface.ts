@@ -142,6 +142,21 @@ export interface WhiteLabelingConfig {
         showPoweredBy: boolean; // Show "Powered by TrainPro" text
         customFooterText?: string; // Custom footer text
     };
+
+    /**
+     * Optional per-organisation AI feature toggles.
+     * Defaults are controlled by AI_FEATURES_DEFAULT_ENABLED when unset.
+     */
+    ai?: {
+        explanations?: boolean;
+        generation?: boolean;
+        gradingAssist?: boolean;
+        tutor?: boolean;
+        personalisation?: boolean;
+        insights?: boolean;
+        practice?: boolean;
+        documentParse?: boolean;
+    };
 }
 
 /**

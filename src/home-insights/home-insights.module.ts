@@ -6,6 +6,7 @@ import { LeaderboardModule } from '../leaderboard/leaderboard.module';
 import { RewardsModule } from '../rewards/rewards.module';
 import { TrainingHoursModule } from '../training-hours/training-hours.module';
 import { ReportsModule } from '../reports/reports.module';
+import { AiModule } from '../ai/ai.module';
 import { HomeInsightsController } from './home-insights.controller';
 import { HomeInsightsService } from './home-insights.service';
 
@@ -21,6 +22,7 @@ import { HomeInsightsService } from './home-insights.service';
         RewardsModule,
         TrainingHoursModule,
         ReportsModule,
+        AiModule,
     ],
     controllers: [HomeInsightsController],
     providers: [HomeInsightsService],
