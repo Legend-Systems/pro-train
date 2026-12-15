@@ -904,6 +904,12 @@ export class AdminOverviewKpisDto {
     @ApiProperty()
     activeLearners: number;
 
+    @ApiProperty({
+        type: [String],
+        description: 'Display names of learners who submitted results in the window',
+    })
+    activeLearnerNames: string[];
+
     @ApiProperty()
     totalTrainingHours: number;
 

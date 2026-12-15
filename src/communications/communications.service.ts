@@ -1495,6 +1495,9 @@ export class CommunicationsService {
 
     private assetDataUriCache = new Map<string, string | null>();
 
+    /** Skip inlining PNGs that would blow past email/DB size limits. */
+    private static readonly MAX_INLINE_EMAIL_ASSET_BYTES = 40 * 1024;
+
     /** Loads a branding PNG from src/assets/images as a data URI for email clients. */
     private async loadAssetDataUri(
         filename: string,
@@ -1511,6 +1514,16 @@ export class CommunicationsService {
                 filename,
             );
             const logoBuffer = await fs.readFile(logoPath);
+            if (
+                logoBuffer.length >
+                CommunicationsService.MAX_INLINE_EMAIL_ASSET_BYTES
+            ) {
+                this.assetDataUriCache.set(filename, null);
+                this.logger.warn(
+                    `Skipping inline email asset ${filename}: ${logoBuffer.length} bytes exceeds ${CommunicationsService.MAX_INLINE_EMAIL_ASSET_BYTES}`,
+                );
+                return undefined;
+            }
             const dataUri = `data:image/png;base64,${logoBuffer.toString('base64')}`;
             this.assetDataUriCache.set(filename, dataUri);
             return dataUri;
