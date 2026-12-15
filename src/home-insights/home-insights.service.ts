@@ -14,6 +14,9 @@ import {
 import { RewardsService } from '../rewards/rewards.service';
 import { TrainingHoursService } from '../training-hours/training-hours.service';
 import { AdminInsightsReportsService } from '../reports/services/admin-insights-reports.service';
+import { AiFeature } from '../ai/ai.constants';
+import { AiFeatureFlagsService } from '../ai/services/ai-feature-flags.service';
+import { AiPersonalisationService } from '../ai/services/ai-personalisation.service';
 import {
     HomeCarouselResponseDto,
     HomeInsightAdminDto,
@@ -22,6 +25,7 @@ import {
     HomeInsightLeaderboardDto,
     HomeInsightPersonalDto,
     HomeInsightPersonDto,
+    HomeInsightRecommendedActionItemDto,
 } from './dto/home-carousel.dto';
 
 /** Roles that receive the admin-only carousel payload. */
@@ -49,6 +53,8 @@ export class HomeInsightsService {
         private readonly rewardsService: RewardsService,
         private readonly trainingHoursService: TrainingHoursService,
         private readonly adminInsightsReportsService: AdminInsightsReportsService,
+        private readonly aiFeatureFlagsService: AiFeatureFlagsService,
+        private readonly aiPersonalisationService: AiPersonalisationService,
     ) {}
 
     /** Builds the full carousel payload for the authenticated user. */
@@ -114,11 +120,13 @@ export class HomeInsightsService {
         const knowledgeScore = resultCounts.averageScore;
         const achievements = this.buildAchievements(resultCounts, rewards?.level);
         const milestones = this.buildMilestones(resultCounts, hours?.totalHours ?? 0);
-        const recommendedActions = this.buildRecommendedActions(
-            resultCounts,
-            knowledgeScore,
-            streak.currentStreak,
-        );
+        const { recommendedActions, recommendedActionItems } =
+            await this.buildRecommendedActions(
+                scope,
+                resultCounts,
+                knowledgeScore,
+                streak.currentStreak,
+            );
 
         return {
             knowledgeScore,
@@ -137,6 +145,7 @@ export class HomeInsightsService {
             achievements,
             milestones,
             recommendedActions,
+            recommendedActionItems,
         };
     }
 
@@ -541,7 +550,8 @@ export class HomeInsightsService {
         return milestones;
     }
 
-    private buildRecommendedActions(
+    private async buildRecommendedActions(
+        scope: OrgBranchScope,
         counts: {
             failedResults: number;
             passRate: number;
@@ -550,30 +560,88 @@ export class HomeInsightsService {
         },
         knowledgeScore: number,
         currentStreak: number,
-    ): string[] {
-        const actions: string[] = [];
+    ): Promise<{
+        recommendedActions: string[];
+        recommendedActionItems: HomeInsightRecommendedActionItemDto[];
+    }> {
+        if (scope.orgId) {
+            try {
+                const personalisationOn =
+                    await this.aiFeatureFlagsService.isEnabled(
+                        scope.orgId,
+                        AiFeature.PERSONALISATION,
+                    );
+                if (personalisationOn) {
+                    const path =
+                        await this.aiPersonalisationService.buildLearningPath({
+                            orgId: scope.orgId,
+                            userId: scope.userId,
+                            includeStudyBrief: false,
+                        });
+                    if (path.recommendedActionItems.length) {
+                        return {
+                            recommendedActions: path.recommendedActionItems
+                                .map((item) => item.label)
+                                .slice(0, 4),
+                            recommendedActionItems:
+                                path.recommendedActionItems.slice(0, 4),
+                        };
+                    }
+                }
+            } catch (error) {
+                this.logger.warn(
+                    `AI personalisation actions skipped: ${
+                        error instanceof Error ? error.message : String(error)
+                    }`,
+                );
+            }
+        }
+
+        const items: HomeInsightRecommendedActionItemDto[] = [];
 
         if (counts.totalResults === 0) {
-            actions.push('Start a practice Quiz to build confidence before Exams.');
+            items.push({
+                label: 'Start a practice Quiz to build confidence before Exams.',
+                reason: 'No results yet — begin with low-stakes practice.',
+            });
         }
         if (counts.failedResults > 0) {
-            actions.push('Review failed results and retake when attempts remain.');
+            items.push({
+                label: `Review ${counts.failedResults} failed result${
+                    counts.failedResults === 1 ? '' : 's'
+                } and retake when attempts remain.`,
+                reason: 'Failed assessments are the fastest path to targeted revision.',
+            });
         }
         if (knowledgeScore < PASSING_SCORE_PERCENTAGE && counts.totalResults > 0) {
-            actions.push(
-                `Aim for ${PASSING_SCORE_PERCENTAGE}%+ — open course materials and try a Training test.`,
-            );
+            items.push({
+                label: `Aim for ${PASSING_SCORE_PERCENTAGE}%+ — open course materials and try a Training test.`,
+                reason: `Current knowledge score is ${knowledgeScore}%.`,
+            });
         }
         if (currentStreak === 0) {
-            actions.push('Log a short study session today to start a new streak.');
+            items.push({
+                label: 'Log a short study session today to start a new streak.',
+                reason: 'Consistency compounds learning retention.',
+            });
         } else {
-            actions.push(`Keep your ${currentStreak}-day streak going with a quick quiz.`);
+            items.push({
+                label: `Keep your ${currentStreak}-day streak going with a quick quiz.`,
+                reason: 'Protect your current learning streak.',
+            });
         }
         if (counts.passRate < 70 && counts.totalResults >= 3) {
-            actions.push('Focus on weak topics — check past results for patterns.');
+            items.push({
+                label: `Focus on weak topics — pass rate is ${counts.passRate}% across ${counts.totalResults} results.`,
+                reason: 'Pass rate under 70% suggests repeating weak areas first.',
+            });
         }
 
-        return actions.slice(0, 4);
+        const trimmed = items.slice(0, 4);
+        return {
+            recommendedActions: trimmed.map((item) => item.label),
+            recommendedActionItems: trimmed,
+        };
     }
 
     private buildAdminHighlights(overview: {

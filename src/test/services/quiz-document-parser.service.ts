@@ -26,7 +26,10 @@ const CSV_MIME_TYPES = new Set([
 export class QuizDocumentParserService {
     private readonly logger = new Logger(QuizDocumentParserService.name);
 
-    async parseUploadedFile(file: Express.Multer.File): Promise<ParsedQuizDocument> {
+    async parseUploadedFile(
+        file: Express.Multer.File,
+        options?: { readonly allowEmptyQuestions?: boolean },
+    ): Promise<ParsedQuizDocument> {
         if (!file?.buffer?.length) {
             throw new BadRequestException('Uploaded file is empty');
         }
@@ -38,17 +41,53 @@ export class QuizDocumentParserService {
 
         if (extension === 'csv' || this.isCsvMime(file.mimetype)) {
             const text = file.buffer.toString('utf8');
-            return this.ensureQuestions(parseQuizCsv(text), file.originalname);
+            return this.ensureQuestions(
+                parseQuizCsv(text),
+                file.originalname,
+                options?.allowEmptyQuestions,
+            );
         }
 
         if (extension === 'txt' || file.mimetype === 'text/plain') {
             const text = file.buffer.toString('utf8');
-            return this.ensureQuestions(parseQuizText(text), file.originalname);
+            return this.ensureQuestions(
+                parseQuizText(text),
+                file.originalname,
+                options?.allowEmptyQuestions,
+            );
         }
 
         if (extension === 'docx' || file.mimetype === DOCX_MIME) {
             const text = await this.extractDocxText(file.buffer);
-            return this.ensureQuestions(parseQuizText(text), file.originalname);
+            return this.ensureQuestions(
+                parseQuizText(text),
+                file.originalname,
+                options?.allowEmptyQuestions,
+            );
+        }
+
+        throw new BadRequestException(
+            'Unsupported file type. Upload a .docx, .csv, or .txt quiz document.',
+        );
+    }
+
+    /**
+     * Extracts plain text from an uploaded quiz document for AI fallback.
+     */
+    async extractRawText(file: Express.Multer.File): Promise<string> {
+        if (!file?.buffer?.length) {
+            throw new BadRequestException('Uploaded file is empty');
+        }
+
+        const extension = this.resolveExtension(file);
+        if (extension === 'csv' || this.isCsvMime(file.mimetype)) {
+            return file.buffer.toString('utf8');
+        }
+        if (extension === 'txt' || file.mimetype === 'text/plain') {
+            return file.buffer.toString('utf8');
+        }
+        if (extension === 'docx' || file.mimetype === DOCX_MIME) {
+            return this.extractDocxText(file.buffer);
         }
 
         throw new BadRequestException(
@@ -71,8 +110,9 @@ export class QuizDocumentParserService {
     private ensureQuestions(
         parsed: ParsedQuizDocument,
         originalName: string,
+        allowEmptyQuestions = false,
     ): ParsedQuizDocument {
-        if (!parsed.questions.length) {
+        if (!parsed.questions.length && !allowEmptyQuestions) {
             throw new BadRequestException(
                 `No questions were found in "${originalName}". Check that the file matches the ProTrain quiz template.`,
             );

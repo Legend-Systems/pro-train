@@ -81,6 +81,24 @@ export class HomeInsightEducationDto {
     testPassTips: string[];
 }
 
+/** Structured recommended next action for the home carousel. */
+export class HomeInsightRecommendedActionItemDto {
+    @ApiProperty()
+    label: string;
+
+    @ApiProperty()
+    reason: string;
+
+    @ApiPropertyOptional()
+    courseId?: number;
+
+    @ApiPropertyOptional()
+    testId?: number;
+
+    @ApiPropertyOptional()
+    materialId?: number;
+}
+
 /** Logged-in learner XP + performance snapshot. */
 export class HomeInsightPersonalDto {
     @ApiProperty()
@@ -130,6 +148,13 @@ export class HomeInsightPersonalDto {
 
     @ApiProperty({ type: [String] })
     recommendedActions: string[];
+
+    @ApiPropertyOptional({
+        type: [HomeInsightRecommendedActionItemDto],
+        description:
+            'Structured recommended actions (preferred over string[] when present)',
+    })
+    recommendedActionItems?: HomeInsightRecommendedActionItemDto[];
 }
 
 /** Org-wide leaderboard snapshot for the carousel. */

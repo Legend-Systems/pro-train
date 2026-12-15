@@ -62,6 +62,11 @@ import { TestTranslation } from './locale/entities/test-translation.entity';
 import { QuestionTranslation } from './locale/entities/question-translation.entity';
 import { QuestionOptionTranslation } from './locale/entities/question-option-translation.entity';
 import { ContentTranslationJob } from './locale/entities/content-translation-job.entity';
+import { AiModule } from './ai/ai.module';
+import { AiJob } from './ai/entities/ai-job.entity';
+import { AiUsage } from './ai/entities/ai-usage.entity';
+import { AiConversation } from './ai/entities/ai-conversation.entity';
+import { AiMessage } from './ai/entities/ai-message.entity';
 
 @Module({
     imports: [
@@ -133,6 +138,10 @@ import { ContentTranslationJob } from './locale/entities/content-translation-job
                     QuestionOptionTranslation,
                     ContentTranslationJob,
                     DigitalSkillsAssignment,
+                    AiJob,
+                    AiUsage,
+                    AiConversation,
+                    AiMessage,
                 ],
                 synchronize: false,
                 logging: false,
@@ -196,6 +205,7 @@ import { ContentTranslationJob } from './locale/entities/content-translation-job
         AssistanceModule,
         EngagementModule,
         DigitalSkillsModule,
+        AiModule,
     ],
     controllers: [AppController],
     providers: [
