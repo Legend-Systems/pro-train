@@ -66,7 +66,9 @@ export class AiInsightsService {
             highlights: string[];
         }>({
             system: `You write concise enterprise L&D report narratives for ProTrain admins.
-Stay factual, avoid speculation, and highlight actionable themes.`,
+Stay factual, avoid speculation, and highlight actionable themes.
+When overview.activeLearnerNames is present, name those learners whenever you mention the active-learner count. Use a compact comma-separated list. Never invent names. If the list is longer than 25 names, list the first 25 and say how many others remain.
+Add a highlight bullet that lists the active learners by name.`,
             user: JSON.stringify(params.overview),
             schema: REPORT_NARRATIVE_SCHEMA,
             schemaName: 'report_narrative',

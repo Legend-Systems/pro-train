@@ -115,7 +115,7 @@ export class Communication {
     @IsString()
     subject: string;
 
-    @Column('text')
+    @Column({ type: 'mediumtext' })
     @ApiProperty({
         description: 'Email body content (HTML)',
         example: '<h1>Welcome!</h1><p>Thank you for joining trainpro.</p>',
@@ -123,7 +123,7 @@ export class Communication {
     @IsString()
     body: string;
 
-    @Column('text', { nullable: true })
+    @Column({ type: 'mediumtext', nullable: true })
     @ApiProperty({
         description: 'Plain text version of email body',
         example: 'Welcome! Thank you for joining trainpro.',

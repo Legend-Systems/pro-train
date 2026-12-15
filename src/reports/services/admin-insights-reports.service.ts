@@ -273,24 +273,27 @@ export class AdminInsightsReportsService {
         ]);
 
         const window = this.resolveWindow(filters);
-        const kpiRows = await (
-            await this.buildScopedResultsQuery(orgId, branchId)
-        )
-            .andWhere('result.calculatedAt >= :start', { start: window.start })
-            .andWhere('result.calculatedAt < :end', { end: window.end })
-            .select('AVG(result.percentage)', 'averageScore')
-            .addSelect('COUNT(result.resultId)', 'resultsCount')
-            .addSelect(
-                'SUM(CASE WHEN result.passed = true THEN 1 ELSE 0 END)',
-                'passedCount',
+        const [kpiRows, activeLearnerNames] = await Promise.all([
+            (
+                await this.buildScopedResultsQuery(orgId, branchId)
             )
-            .addSelect('COUNT(DISTINCT result.userId)', 'activeLearners')
-            .getRawOne<{
-                averageScore: string;
-                resultsCount: string;
-                passedCount: string;
-                activeLearners: string;
-            }>();
+                .andWhere('result.calculatedAt >= :start', { start: window.start })
+                .andWhere('result.calculatedAt < :end', { end: window.end })
+                .select('AVG(result.percentage)', 'averageScore')
+                .addSelect('COUNT(result.resultId)', 'resultsCount')
+                .addSelect(
+                    'SUM(CASE WHEN result.passed = true THEN 1 ELSE 0 END)',
+                    'passedCount',
+                )
+                .addSelect('COUNT(DISTINCT result.userId)', 'activeLearners')
+                .getRawOne<{
+                    averageScore: string;
+                    resultsCount: string;
+                    passedCount: string;
+                    activeLearners: string;
+                }>(),
+            this.listActiveLearnerNames(orgId, branchId, window),
+        ]);
 
         const totalResults = Number(kpiRows?.resultsCount) || 0;
         const passedCount = Number(kpiRows?.passedCount) || 0;
@@ -309,6 +312,7 @@ export class AdminInsightsReportsService {
                         : 0,
                 totalResults,
                 activeLearners: Number(kpiRows?.activeLearners) || 0,
+                activeLearnerNames,
                 totalTrainingHours,
                 atRiskUserCount: atRiskUsers.length,
                 highPotentialUserCount: highPotentialUsers.length,
@@ -1977,6 +1981,32 @@ export class AdminInsightsReportsService {
                 previousResultsCount: previous?.resultsCount ?? 0,
             };
         });
+    }
+
+    /** Distinct learners who submitted results in the reporting window. */
+    private async listActiveLearnerNames(
+        orgId: string,
+        branchId: string | undefined,
+        window: DateWindow,
+    ): Promise<string[]> {
+        const rows = await (
+            await this.buildScopedResultsQuery(orgId, branchId)
+        )
+            .innerJoin('result.user', 'user')
+            .andWhere('result.calculatedAt >= :start', { start: window.start })
+            .andWhere('result.calculatedAt < :end', { end: window.end })
+            .select('user.firstName', 'firstName')
+            .addSelect('user.lastName', 'lastName')
+            .groupBy('user.id')
+            .addGroupBy('user.firstName')
+            .addGroupBy('user.lastName')
+            .orderBy('user.lastName', 'ASC')
+            .addOrderBy('user.firstName', 'ASC')
+            .getRawMany<{ firstName: string; lastName: string }>();
+
+        return rows
+            .map(row => `${row.firstName ?? ''} ${row.lastName ?? ''}`.trim())
+            .filter(name => name.length > 0);
     }
 
     private async averageByUser(

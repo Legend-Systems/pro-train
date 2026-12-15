@@ -234,48 +234,57 @@ export class TestNotificationService {
 
             const recipients = await this.resolveRecipients(test);
             for (const recipient of recipients) {
-                const alreadySent = await this.notificationRepository.findOne({
+                const existingLog = await this.notificationRepository.findOne({
                     where: {
                         testId: test.testId,
                         userId: recipient.userId,
                         notificationType,
-                        status: In([
-                            TestExamNotificationStatus.SENT,
-                            TestExamNotificationStatus.PENDING,
-                        ]),
                     },
                 });
-                if (alreadySent) {
+                if (
+                    existingLog &&
+                    existingLog.status !== TestExamNotificationStatus.FAILED
+                ) {
                     summary.skipped += 1;
                     continue;
                 }
 
                 if (await this.hasCompletedTest(recipient.userId, test.testId)) {
-                    await this.notificationRepository.save(
-                        this.notificationRepository.create({
-                            testId: test.testId,
-                            userId: recipient.userId,
-                            orgId: test.orgId.id,
-                            notificationType,
-                            status: TestExamNotificationStatus.SKIPPED,
-                            examDate: test.examStartDate,
-                            recipientEmail: recipient.email,
-                            errorMessage: 'User already passed this test',
-                        }),
-                    );
+                    if (existingLog) {
+                        existingLog.status = TestExamNotificationStatus.SKIPPED;
+                        existingLog.errorMessage = 'User already passed this test';
+                        await this.notificationRepository.save(existingLog);
+                    } else {
+                        await this.notificationRepository.save(
+                            this.notificationRepository.create({
+                                testId: test.testId,
+                                userId: recipient.userId,
+                                orgId: test.orgId.id,
+                                notificationType,
+                                status: TestExamNotificationStatus.SKIPPED,
+                                examDate: test.examStartDate,
+                                recipientEmail: recipient.email,
+                                errorMessage: 'User already passed this test',
+                            }),
+                        );
+                    }
                     summary.skipped += 1;
                     continue;
                 }
 
-                const log = this.notificationRepository.create({
-                    testId: test.testId,
-                    userId: recipient.userId,
-                    orgId: test.orgId.id,
-                    notificationType,
-                    status: TestExamNotificationStatus.PENDING,
-                    examDate: test.examStartDate,
-                    recipientEmail: recipient.email,
-                });
+                const log =
+                    existingLog ??
+                    this.notificationRepository.create({
+                        testId: test.testId,
+                        userId: recipient.userId,
+                        orgId: test.orgId.id,
+                        notificationType,
+                        status: TestExamNotificationStatus.PENDING,
+                        examDate: test.examStartDate,
+                        recipientEmail: recipient.email,
+                    });
+                log.status = TestExamNotificationStatus.PENDING;
+                log.errorMessage = null;
 
                 try {
                     await this.notificationRepository.save(log);
