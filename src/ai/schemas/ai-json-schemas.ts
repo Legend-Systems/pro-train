@@ -63,6 +63,66 @@ export const DRAFT_QUESTIONS_SCHEMA: Record<string, unknown> = {
     required: ['questions'],
 };
 
+/**
+ * Practice weak-area quizzes are taken in the existing selectable-option UI
+ * (multiple choice / true-false). Open-ended types are excluded so generated
+ * private practice tests never include short_answer, essay, or fill_in_blank.
+ */
+const practiceQuestionSchema = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+        questionText: { type: 'string' },
+        questionType: {
+            type: 'string',
+            enum: ['multiple_choice', 'true_false'],
+        },
+        points: { type: 'number' },
+        explanation: { type: 'string' },
+        hint: { type: 'string' },
+        difficulty: { type: 'string' },
+        tags: {
+            type: 'array',
+            items: { type: 'string' },
+        },
+        options: {
+            type: 'array',
+            items: {
+                type: 'object',
+                additionalProperties: false,
+                properties: {
+                    optionText: { type: 'string' },
+                    isCorrect: { type: 'boolean' },
+                    orderIndex: { type: 'number' },
+                },
+                required: ['optionText', 'isCorrect', 'orderIndex'],
+            },
+        },
+    },
+    required: [
+        'questionText',
+        'questionType',
+        'points',
+        'explanation',
+        'hint',
+        'difficulty',
+        'tags',
+        'options',
+    ],
+} as const;
+
+export const PRACTICE_QUESTIONS_SCHEMA: Record<string, unknown> = {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+        questions: {
+            type: 'array',
+            items: practiceQuestionSchema,
+        },
+    },
+    required: ['questions'],
+};
+
 export const EXPLANATIONS_SCHEMA: Record<string, unknown> = {
     type: 'object',
     additionalProperties: false,
