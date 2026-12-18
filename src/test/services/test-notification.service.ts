@@ -138,6 +138,9 @@ export class TestNotificationService {
             .leftJoinAndSelect('test.course', 'course')
             .leftJoinAndSelect('test.orgId', 'org')
             .where('test.isActive = :active', { active: true })
+            .andWhere('test.isPersonalPractice = :isPersonalPractice', {
+                isPersonalPractice: false,
+            })
             .andWhere('test.examStartDate IS NOT NULL')
             .andWhere('test.examStartDate < :horizon', { horizon })
             // Windows that already closed are no longer "upcoming".
@@ -220,6 +223,9 @@ export class TestNotificationService {
             .leftJoinAndSelect('test.orgId', 'org')
             .leftJoinAndSelect('test.branchId', 'branch')
             .where('test.isActive = :active', { active: true })
+            .andWhere('test.isPersonalPractice = :isPersonalPractice', {
+                isPersonalPractice: false,
+            })
             .andWhere('test.examStartDate IS NOT NULL')
             .andWhere('test.examStartDate >= :start', { start })
             .andWhere('test.examStartDate < :end', { end })

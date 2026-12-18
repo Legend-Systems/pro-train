@@ -84,6 +84,40 @@ export class TestResponseDto {
     isActive: boolean;
 
     @ApiProperty({
+        description:
+            'True when this is a private AI practice quiz for one learner',
+        example: false,
+        default: false,
+    })
+    isPersonalPractice: boolean;
+
+    @ApiProperty({
+        description: 'Learner who owns this personal practice test',
+        required: false,
+        nullable: true,
+    })
+    ownerUserId?: string | null;
+
+    @ApiProperty({
+        description: 'Official exam this practice test was generated from',
+        required: false,
+        nullable: true,
+    })
+    sourceTestId?: number | null;
+
+    @ApiProperty({
+        description: 'Owner display fields for admin test lists',
+        required: false,
+        nullable: true,
+    })
+    owner?: {
+        id: string;
+        firstName: string;
+        lastName: string;
+        email: string;
+    } | null;
+
+    @ApiProperty({
         description: 'Test creation timestamp',
         example: '2025-01-01T00:00:00.000Z',
     })

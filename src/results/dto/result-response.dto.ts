@@ -164,6 +164,14 @@ class TestInfo {
     testType: string;
 
     @ApiProperty({
+        description: 'True when this result belongs to a private practice test',
+        example: false,
+        default: false,
+    })
+    @Expose()
+    isPersonalPractice?: boolean;
+
+    @ApiProperty({
         description: 'Test duration in minutes',
         example: 60,
         minimum: 1,
@@ -638,6 +646,15 @@ export class ResultResponseDto {
     })
     @Expose()
     passed: boolean;
+
+    @ApiProperty({
+        description:
+            'True when this result is from a private practice quiz and does not count toward compliance',
+        example: false,
+        default: false,
+    })
+    @Expose()
+    isPersonalPractice: boolean;
 
     @ApiProperty({
         description: 'Letter grade based on percentage score',

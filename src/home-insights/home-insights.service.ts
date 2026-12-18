@@ -321,7 +321,11 @@ export class HomeInsightsService {
     }> {
         const row = await this.resultRepository
             .createQueryBuilder('result')
+            .leftJoin('result.test', 'test')
             .where('result.userId = :userId', { userId })
+            .andWhere(
+                '(test.isPersonalPractice = false OR test.isPersonalPractice IS NULL)',
+            )
             .select('COUNT(result.resultId)', 'totalResults')
             .addSelect(
                 'SUM(CASE WHEN result.passed = true THEN 1 ELSE 0 END)',
@@ -358,7 +362,11 @@ export class HomeInsightsService {
     ): Promise<{ currentStreak: number; longestStreak: number }> {
         const rows = await this.resultRepository
             .createQueryBuilder('result')
+            .leftJoin('result.test', 'test')
             .where('result.userId = :userId', { userId })
+            .andWhere(
+                '(test.isPersonalPractice = false OR test.isPersonalPractice IS NULL)',
+            )
             .select('DATE(result.calculatedAt)', 'activityDate')
             .groupBy('DATE(result.calculatedAt)')
             .orderBy('activityDate', 'DESC')

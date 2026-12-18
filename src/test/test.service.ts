@@ -7,7 +7,14 @@ import {
     Inject,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository, DataSource, SelectQueryBuilder } from 'typeorm';
+import {
+    EntityManager,
+    In,
+    IsNull,
+    Repository,
+    DataSource,
+    SelectQueryBuilder,
+} from 'typeorm';
 import { CACHE_MANAGER } from '@nestjs/cache-manager';
 import { Cache } from 'cache-manager';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
@@ -16,7 +23,7 @@ import {
     applyBranchVisibilityToQuery,
     canAccessBranchScopedContent,
 } from '../auth/utils/branch-visibility.util';
-import { CreateTestDto } from './dto/create-test.dto';
+import { CreateTestDto, CreateTestQuestionDto } from './dto/create-test.dto';
 import { UpdateTestDto } from './dto/update-test.dto';
 import { TestFilterDto } from './dto/test-filter.dto';
 import {
@@ -61,6 +68,12 @@ import {
     DIGITAL_SKILLS_TEST_TITLE,
 } from '../digital-skills/constants/digital-skills.constant';
 import { DigitalSkillsPlanService } from '../digital-skills/services/digital-skills-plan.service';
+import { PERSONAL_PRACTICE_MAX_ATTEMPTS } from './constants/personal-practice.constant';
+import { CreatePersonalPracticeParams } from './types/create-personal-practice-params.type';
+import {
+    applyPersonalPracticeVisibility,
+    canLearnerViewPersonalPractice,
+} from './utils/personal-practice-visibility.util';
 
 @Injectable()
 export class TestService {
@@ -183,6 +196,76 @@ export class TestService {
         return scope.userRole?.toLowerCase() === 'user';
     }
 
+    /** Latest personal practice row for this owner and source exam. */
+    private async findExistingPersonalPractice(
+        ownerUserId: string,
+        sourceTestId?: number,
+    ): Promise<Test | null> {
+        return this.testRepository.findOne({
+            where: {
+                isPersonalPractice: true,
+                ownerUserId,
+                sourceTestId: sourceTestId ?? IsNull(),
+            },
+            order: { updatedAt: 'DESC' },
+        });
+    }
+
+    /** Replaces all questions on a practice test inside an open transaction. */
+    private async replacePracticeQuestions(
+        manager: EntityManager,
+        testId: number,
+        questions: CreateTestQuestionDto[],
+        course: Course,
+    ): Promise<void> {
+        const existingQuestions = await manager.find(Question, {
+            where: { testId },
+            select: ['questionId'],
+        });
+        const existingIds = existingQuestions.map(
+            question => question.questionId,
+        );
+        if (existingIds.length > 0) {
+            await manager.delete(QuestionOption, {
+                questionId: In(existingIds),
+            });
+            await manager.delete(Question, { testId });
+        }
+
+        for (const questionDto of questions) {
+            const question = manager.create(Question, {
+                testId,
+                questionText: questionDto.questionText,
+                questionType: questionDto.questionType,
+                points: questionDto.points,
+                orderIndex: questionDto.orderIndex,
+                explanation: questionDto.explanation,
+                hint: questionDto.hint,
+                difficulty: questionDto.difficulty || 'medium',
+                tags: questionDto.tags,
+                orgId: course.orgId,
+                branchId: course.branchId,
+            });
+            const savedQuestion = await manager.save(question);
+
+            if (!questionDto.options || questionDto.options.length === 0) {
+                continue;
+            }
+
+            for (const optionDto of questionDto.options) {
+                const option = manager.create(QuestionOption, {
+                    questionId: savedQuestion.questionId,
+                    optionText: optionDto.optionText,
+                    isCorrect: optionDto.isCorrect || false,
+                    orderIndex: optionDto.orderIndex,
+                    orgId: course.orgId,
+                    branchId: course.branchId,
+                });
+                await manager.save(option);
+            }
+        }
+    }
+
     /**
      * Open exam window filter that also keeps Digital Skills checks visible
      * when the learner has an admin-opened reschedule window.
@@ -227,7 +310,7 @@ export class TestService {
             await this.digitalSkillsPlanService.getAssignedTestIds(userId);
         if (assignedTestIds.length > 0) {
             query.andWhere(
-                '(test.courseId != :digitalSkillsCourseId OR test.title = :digitalSkillsSurveyTitle OR test.testId IN (:...assignedDigitalSkillsTestIds))',
+                '(test.isPersonalPractice = true OR test.courseId != :digitalSkillsCourseId OR test.title = :digitalSkillsSurveyTitle OR test.testId IN (:...assignedDigitalSkillsTestIds))',
                 {
                     digitalSkillsCourseId: DIGITAL_SKILLS_COURSE_ID,
                     digitalSkillsSurveyTitle: DIGITAL_SKILLS_TEST_TITLE,
@@ -238,7 +321,7 @@ export class TestService {
         }
 
         query.andWhere(
-            '(test.courseId != :digitalSkillsCourseId OR test.title = :digitalSkillsSurveyTitle)',
+            '(test.isPersonalPractice = true OR test.courseId != :digitalSkillsCourseId OR test.title = :digitalSkillsSurveyTitle)',
             {
                 digitalSkillsCourseId: DIGITAL_SKILLS_COURSE_ID,
                 digitalSkillsSurveyTitle: DIGITAL_SKILLS_TEST_TITLE,
@@ -335,6 +418,9 @@ export class TestService {
                     ...(testThumbnail ? { testThumbnail } : {}),
                     ...examWindow,
                     maxAttempts: createTestDto.maxAttempts || 1,
+                    isPersonalPractice: false,
+                    ownerUserId: null,
+                    sourceTestId: null,
                     orgId: course.orgId,
                     branchId: course.branchId,
                 });
@@ -457,6 +543,124 @@ export class TestService {
         });
     }
 
+    /**
+     * Creates or refreshes a learner-owned training test from AI practice
+     * questions. Skips org-wide "new test" emails and does not require
+     * course-author write access.
+     */
+    async createOrUpdatePersonalPractice(
+        params: CreatePersonalPracticeParams,
+    ): Promise<TestResponseDto> {
+        return this.retryService.executeDatabase(async () => {
+            const course = await this.courseRepository.findOne({
+                where: { courseId: params.courseId },
+                relations: ['orgId', 'branchId'],
+            });
+
+            if (!course) {
+                throw new NotFoundException(
+                    `Course with ID ${params.courseId} not found`,
+                );
+            }
+
+            await this.validateCourseAccess(
+                params.courseId,
+                params.ownerUserId,
+                params.scope,
+                false,
+            );
+
+            const existing = await this.findExistingPersonalPractice(
+                params.ownerUserId,
+                params.sourceTestId,
+            );
+
+            const queryRunner = this.dataSource.createQueryRunner();
+            await queryRunner.connect();
+            await queryRunner.startTransaction();
+
+            try {
+                let savedTest: Test;
+
+                if (existing) {
+                    existing.title = params.title;
+                    existing.description = params.description;
+                    existing.courseId = params.courseId;
+                    existing.maxAttempts = PERSONAL_PRACTICE_MAX_ATTEMPTS;
+                    existing.isActive = true;
+                    existing.testType = TestType.TRAINING;
+                    existing.examStartDate = null;
+                    existing.examEndDate = null;
+                    existing.isPersonalPractice = true;
+                    existing.ownerUserId = params.ownerUserId;
+                    existing.sourceTestId = params.sourceTestId ?? null;
+                    savedTest = await queryRunner.manager.save(existing);
+                    await this.replacePracticeQuestions(
+                        queryRunner.manager,
+                        savedTest.testId,
+                        params.questions,
+                        course,
+                    );
+                } else {
+                    const test = queryRunner.manager.create(Test, {
+                        courseId: params.courseId,
+                        title: params.title,
+                        description: params.description,
+                        testType: TestType.TRAINING,
+                        maxAttempts: PERSONAL_PRACTICE_MAX_ATTEMPTS,
+                        isActive: true,
+                        examStartDate: null,
+                        examEndDate: null,
+                        isPersonalPractice: true,
+                        ownerUserId: params.ownerUserId,
+                        sourceTestId: params.sourceTestId ?? null,
+                        orgId: course.orgId,
+                        branchId: course.branchId,
+                    });
+                    savedTest = await queryRunner.manager.save(test);
+                    await this.replacePracticeQuestions(
+                        queryRunner.manager,
+                        savedTest.testId,
+                        params.questions,
+                        course,
+                    );
+                }
+
+                await queryRunner.commitTransaction();
+
+                await this.invalidateTestCache(
+                    savedTest.testId,
+                    savedTest.courseId,
+                    params.scope.orgId,
+                    params.scope.branchId,
+                );
+
+                return {
+                    ...savedTest,
+                    isPersonalPractice: true,
+                    ownerUserId: params.ownerUserId,
+                    sourceTestId: params.sourceTestId ?? null,
+                    course: {
+                        courseId: course.courseId,
+                        title: course.title,
+                        description: course.description,
+                    },
+                    questionCount: params.questions.length,
+                    attemptCount: 0,
+                };
+            } catch (error) {
+                await queryRunner.rollbackTransaction();
+                this.logger.error(
+                    'Error persisting personal practice test:',
+                    error,
+                );
+                throw error;
+            } finally {
+                await queryRunner.release();
+            }
+        });
+    }
+
     async findAll(
         filters: TestFilterDto,
         scope: OrgBranchScope,
@@ -488,6 +692,7 @@ export class TestService {
             query.leftJoinAndSelect('course.branchId', 'courseBranch');
             query.leftJoinAndSelect('test.orgId', 'org');
             query.leftJoinAndSelect('test.branchId', 'branch');
+            query.leftJoinAndSelect('test.owner', 'owner');
             // Do not join questions/options here. Those OneToMany collections
             // cartesian-expand every list row and fight skip/take pagination.
             // Question counts are queried separately; full question payloads
@@ -517,6 +722,12 @@ export class TestService {
 
             if (isActive !== undefined) {
                 query.andWhere('test.isActive = :isActive', { isActive });
+            }
+
+            if (filters.isPersonalPractice !== undefined) {
+                query.andWhere('test.isPersonalPractice = :isPersonalPractice', {
+                    isPersonalPractice: filters.isPersonalPractice,
+                });
             }
 
             if (createdAfter) {
@@ -563,6 +774,8 @@ export class TestService {
             // start verification attempts on inactive / not-yet-open tests.
             // Digital Skills remedial checks with an admin reschedule window
             // remain visible even when the shared test window has closed.
+            applyPersonalPracticeVisibility(query, scope);
+
             if (this.isLearnerScope(scope)) {
                 await this.applyLearnerExamWindowFilter(query, scope.userId);
                 if (isActive === undefined) {
@@ -618,6 +831,17 @@ export class TestService {
 
                     return {
                         ...test,
+                        isPersonalPractice: Boolean(test.isPersonalPractice),
+                        ownerUserId: test.ownerUserId ?? null,
+                        sourceTestId: test.sourceTestId ?? null,
+                        owner: test.owner
+                            ? {
+                                  id: test.owner.id,
+                                  firstName: test.owner.firstName,
+                                  lastName: test.owner.lastName,
+                                  email: test.owner.email,
+                              }
+                            : null,
                         course: test.course
                             ? {
                                   courseId: test.course.courseId,
@@ -854,10 +1078,16 @@ export class TestService {
                     'isActive',
                     'examStartDate',
                     'examEndDate',
+                    'isPersonalPractice',
+                    'ownerUserId',
                 ],
             });
 
             if (!test) {
+                throw new NotFoundException('Test not found');
+            }
+
+            if (!canLearnerViewPersonalPractice(test, scope)) {
                 throw new NotFoundException('Test not found');
             }
 
@@ -902,10 +1132,15 @@ export class TestService {
                     'course.branchId',
                     'orgId',
                     'branchId',
+                    'owner',
                 ],
             });
 
             if (!test) {
+                return null;
+            }
+
+            if (scope && !canLearnerViewPersonalPractice(test, scope)) {
                 return null;
             }
 
@@ -947,11 +1182,23 @@ export class TestService {
                 testAttempts: _unusedAttempts,
                 results: _unusedResults,
                 trainingProgress: _unusedProgress,
+                owner,
                 ...testFields
             } = test;
 
             const detail = {
                 ...testFields,
+                isPersonalPractice: Boolean(test.isPersonalPractice),
+                ownerUserId: test.ownerUserId ?? null,
+                sourceTestId: test.sourceTestId ?? null,
+                owner: owner
+                    ? {
+                          id: owner.id,
+                          firstName: owner.firstName,
+                          lastName: owner.lastName,
+                          email: owner.email,
+                      }
+                    : null,
                 course: test.course
                     ? {
                           courseId: test.course.courseId,
@@ -1564,6 +1811,10 @@ export class TestService {
                 scope.branchId &&
                 !canAccessBranchScopedContent(test.branchId?.id, scope.branchId)
             ) {
+                return null;
+            }
+
+            if (!canLearnerViewPersonalPractice(test, scope)) {
                 return null;
             }
 

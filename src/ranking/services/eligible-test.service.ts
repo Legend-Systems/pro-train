@@ -62,6 +62,9 @@ export class EligibleTestService {
             .leftJoin('course.branchId', 'courseBranch')
             .where('org.id = :orgId', { orgId })
             .andWhere('test.isActive = :isActive', { isActive: true })
+            .andWhere('test.isPersonalPractice = :isPersonalPractice', {
+                isPersonalPractice: false,
+            })
             .andWhere('test.courseId != :digitalSkillsCourseId', {
                 digitalSkillsCourseId: DIGITAL_SKILLS_COURSE_ID,
             })

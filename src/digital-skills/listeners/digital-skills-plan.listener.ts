@@ -15,6 +15,10 @@ export class DigitalSkillsPlanListener {
 
     @OnEvent('test.result.created', { async: true })
     async handleResultCreated(event: TestResultCreatedEvent): Promise<void> {
+        if (event.isPersonalPractice) {
+            return;
+        }
+
         if (!this.planService.isBaselineAssessmentEvent(event)) {
             return;
         }

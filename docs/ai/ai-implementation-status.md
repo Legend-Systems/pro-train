@@ -45,7 +45,7 @@ Env vars are documented in `.env-example` (`OPENAI_*`, `AI_*`).
 | B2 | Grounded course tutor | `POST /ai/tutor` | Ask ProTrain on course pages |
 | B3 | Adaptive practice drills | `POST /ai/practice` | Practice weak areas on mobile results |
 | B4 | Question quality review | `POST /admin/ai/quality-review` | Used from admin generation flows / API |
-| B5 | AI usage / jobs | `GET /admin/ai/usage`, `GET /admin/ai/jobs` | `ai-service` methods |
+| B5 | AI usage | `GET /admin/ai/usage` | `ai-service` methods |
 
 ---
 

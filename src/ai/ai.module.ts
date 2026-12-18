@@ -1,4 +1,4 @@
-import { Global, Module } from '@nestjs/common';
+import { forwardRef, Global, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { CacheModule } from '@nestjs/cache-manager';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -33,6 +33,7 @@ import { AiPracticeService } from './services/ai-practice.service';
 import { AiTranslationPostEditService } from './services/ai-translation-post-edit.service';
 import { AiTutorService } from './services/ai-tutor.service';
 import { AiUsageService } from './services/ai-usage.service';
+import { TestModule } from '../test/test.module';
 
 /**
  * ProTrain AI module: providers, jobs/usage, and Phase 1–3 feature services.
@@ -60,6 +61,7 @@ import { AiUsageService } from './services/ai-usage.service';
             CourseMaterial,
             DigitalSkillsAssignment,
         ]),
+        forwardRef(() => TestModule),
     ],
     controllers: [AiController, AiAdminController],
     providers: [

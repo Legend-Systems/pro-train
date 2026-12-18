@@ -130,7 +130,8 @@ export class AiController {
 
     @Post('practice')
     @ApiOperation({
-        summary: 'Generate a draft practice quiz from missed tags (not published)',
+        summary:
+            'Generate a private takeable practice test from missed tags (not an official exam)',
     })
     async generatePractice(
         @OrgBranchScope() scope: OrgBranchScopeType,
@@ -140,11 +141,14 @@ export class AiController {
         const data = await this.practiceService.generatePracticeTrainingQuiz({
             orgId,
             userId: scope.userId,
+            scope,
             count: dto.count,
+            sourceTestId: dto.sourceTestId,
+            resultId: dto.resultId,
         });
         return {
             success: true,
-            message: 'Practice quiz draft generated',
+            message: 'Practice test created',
             data,
         };
     }

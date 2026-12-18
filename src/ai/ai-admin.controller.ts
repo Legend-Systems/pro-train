@@ -37,7 +37,6 @@ import { AiDocumentParseService } from './services/ai-document-parse.service';
 import { AiGenerationService } from './services/ai-generation.service';
 import { AiGradingService } from './services/ai-grading.service';
 import { AiInsightsService } from './services/ai-insights.service';
-import { AiJobService } from './services/ai-job.service';
 import { AiTranslationPostEditService } from './services/ai-translation-post-edit.service';
 import { AiUsageService } from './services/ai-usage.service';
 
@@ -56,7 +55,6 @@ export class AiAdminController {
         private readonly insightsService: AiInsightsService,
         private readonly gradingService: AiGradingService,
         private readonly usageService: AiUsageService,
-        private readonly jobService: AiJobService,
         private readonly translationPostEditService: AiTranslationPostEditService,
     ) {}
 
@@ -175,22 +173,6 @@ export class AiAdminController {
             success: true,
             message: 'AI usage retrieved',
             data: { monthlyTokens, rows },
-        };
-    }
-
-    @Get('jobs')
-    @ApiOperation({ summary: 'List recent AI jobs for the organisation' })
-    @ApiQuery({ name: 'limit', required: false })
-    async getJobs(
-        @OrgBranchScope() scope: OrgBranchScopeType,
-        @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
-    ): Promise<StandardResponse<unknown>> {
-        const orgId = this.requireOrgId(scope);
-        const data = await this.jobService.listForOrg(orgId, limit);
-        return {
-            success: true,
-            message: 'AI jobs retrieved',
-            data,
         };
     }
 
