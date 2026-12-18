@@ -27,6 +27,7 @@ import { CommunicationsService } from '../communications/communications.service'
 import { OrgBranchScope } from '../auth/decorators/org-branch-scope.decorator';
 import { TrainingProgressService } from '../training_progress/training_progress.service';
 import {
+    isLearnerRole,
     LEARNER_USER_ROLES,
     User,
     UserRole,
@@ -237,7 +238,12 @@ export class ResultsService {
                 try {
                     const test = await this.testRepository.findOne({
                         where: { testId: attempt.testId },
-                        select: ['testId', 'courseId', 'title'],
+                        select: [
+                            'testId',
+                            'courseId',
+                            'title',
+                            'isPersonalPractice',
+                        ],
                     });
 
                     if (test) {
@@ -360,33 +366,44 @@ export class ResultsService {
                 `Result created successfully for attempt ${attemptId}: ${savedResult.resultId}`,
             );
 
-            try {
-                await this.syncTrainingProgressSnapshotForAttempt(attempt, {
-                    percentage,
-                    totalQuestions,
-                    questionsAnswered,
-                });
-            } catch (progressError) {
-                this.logger.error(
-                    `Training progress snapshot failed after creating result ${savedResult.resultId} for attempt ${attemptId}`,
-                    progressError instanceof Error
-                        ? progressError.stack
-                        : String(progressError),
+            const isPersonalPractice = Boolean(
+                attempt.test?.isPersonalPractice,
+            );
+
+            if (isPersonalPractice) {
+                this.logger.debug(
+                    `Skipping official metrics for personal practice result ${savedResult.resultId}`,
                 );
             }
 
-            // Record training hours ledger entry (non-blocking)
-            try {
-                await this.trainingHoursService.recordTestAttemptSession(
-                    attempt,
-                );
-            } catch (hoursError) {
-                this.logger.error(
-                    `Training hours recording failed for attempt ${attemptId} (non-fatal)`,
-                    hoursError instanceof Error
-                        ? hoursError.stack
-                        : String(hoursError),
-                );
+            if (!isPersonalPractice) {
+                try {
+                    await this.syncTrainingProgressSnapshotForAttempt(attempt, {
+                        percentage,
+                        totalQuestions,
+                        questionsAnswered,
+                    });
+                } catch (progressError) {
+                    this.logger.error(
+                        `Training progress snapshot failed after creating result ${savedResult.resultId} for attempt ${attemptId}`,
+                        progressError instanceof Error
+                            ? progressError.stack
+                            : String(progressError),
+                    );
+                }
+
+                try {
+                    await this.trainingHoursService.recordTestAttemptSession(
+                        attempt,
+                    );
+                } catch (hoursError) {
+                    this.logger.error(
+                        `Training hours recording failed for attempt ${attemptId} (non-fatal)`,
+                        hoursError instanceof Error
+                            ? hoursError.stack
+                            : String(hoursError),
+                    );
+                }
             }
 
             // Phase 1: Enhanced Logging & Validation for Leaderboard Update
@@ -442,8 +459,9 @@ export class ResultsService {
 
             // Phase 2 & 3: Enhanced Leaderboard Service Call with Data Flow Verification
             if (
-                leaderboardValidation.isValid ||
-                !leaderboardValidation.isCritical
+                !isPersonalPractice &&
+                (leaderboardValidation.isValid ||
+                    !leaderboardValidation.isCritical)
             ) {
                 try {
                     this.logger.debug(
@@ -571,6 +589,7 @@ export class ResultsService {
                     testTitle: attempt.test.title,
                     orgId: orgId.id,
                     branchId: branchId?.id,
+                    isPersonalPractice,
                 });
 
                 this.eventEmitter.emit(
@@ -588,6 +607,7 @@ export class ResultsService {
                         attempt.test.title,
                         orgId.id,
                         branchId?.id,
+                        isPersonalPractice,
                     ),
                 );
             } catch (xpError) {
@@ -599,10 +619,16 @@ export class ResultsService {
 
             // Send results summary email to the user
             try {
-                await this.sendResultsSummaryEmail(savedResult, attempt);
-                this.logger.debug(
-                    `Results summary email sent to user ${attempt.userId} for result ${savedResult.resultId}`,
-                );
+                if (isPersonalPractice) {
+                    this.logger.debug(
+                        `Skipping results summary email for personal practice result ${savedResult.resultId}`,
+                    );
+                } else {
+                    await this.sendResultsSummaryEmail(savedResult, attempt);
+                    this.logger.debug(
+                        `Results summary email sent to user ${attempt.userId} for result ${savedResult.resultId}`,
+                    );
+                }
             } catch (emailError) {
                 // Log error but don't fail the result creation
                 this.logger.error(
@@ -693,7 +719,17 @@ export class ResultsService {
                 });
             }
 
-            return this.applyLiveResultFilter(queryBuilder, includeVoided);
+            this.applyLiveResultFilter(queryBuilder, includeVoided);
+
+            if (!testId) {
+                queryBuilder
+                    .leftJoin('result.test', 'countTest')
+                    .andWhere(
+                        '(countTest.isPersonalPractice = false OR countTest.isPersonalPractice IS NULL)',
+                    );
+            }
+
+            return queryBuilder;
         };
 
         const totalResults = await buildQuery().getCount();
@@ -1934,7 +1970,10 @@ export class ResultsService {
             .leftJoinAndSelect('test.orgId', 'org')
             .leftJoinAndSelect('test.branchId', 'branch')
             .where('org.id = :orgId', { orgId })
-            .andWhere('test.isActive = :active', { active: true });
+            .andWhere('test.isActive = :active', { active: true })
+            .andWhere('test.isPersonalPractice = :isPersonalPractice', {
+                isPersonalPractice: false,
+            });
 
         if (branchId) {
             // Branch admins see their branch tests plus org-wide (NULL) tests.
@@ -2975,6 +3014,13 @@ export class ResultsService {
         // (they contain the full answer key for the upcoming retake).
         this.applyLiveResultFilter(queryBuilder, includeVoided);
 
+        if (isLearnerRole(scope.userRole)) {
+            queryBuilder.andWhere(
+                '(test.isPersonalPractice = false OR test.ownerUserId = :practiceOwnerUserId)',
+                { practiceOwnerUserId: scope.userId },
+            );
+        }
+
         // Apply user-provided filters
         if (filters.userId) {
             queryBuilder.andWhere('result.userId = :userId', {
@@ -3542,11 +3588,13 @@ export class ResultsService {
                 createdAt: result.user.createdAt,
             } : null,
             // Enhanced test data - return null if test relation is null
+            isPersonalPractice: Boolean(result.test?.isPersonalPractice),
             test: result.test ? {
                 testId: result.test.testId,
                 title: result.test.title,
                 description: result.test.description,
                 testType: result.test.testType,
+                isPersonalPractice: Boolean(result.test.isPersonalPractice),
                 durationMinutes: result.test.durationMinutes,
                 maxAttempts: result.test.maxAttempts || 1,
                 // Pass mark raised from 60% to 80%; Test entity has no per-test override

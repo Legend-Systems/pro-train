@@ -61,4 +61,19 @@ export class GeneratePracticeDto {
     @Min(1)
     @Max(15)
     count?: number;
+
+    @ApiPropertyOptional({
+        description: 'Official exam this practice quiz is generated from',
+    })
+    @IsOptional()
+    @IsInt()
+    sourceTestId?: number;
+
+    @ApiPropertyOptional({
+        description:
+            'Failed result the learner opened Practice from — used to resolve sourceTestId and course',
+    })
+    @IsOptional()
+    @IsInt()
+    resultId?: number;
 }

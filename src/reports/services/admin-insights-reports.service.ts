@@ -1497,6 +1497,9 @@ export class AdminInsightsReportsService {
             .leftJoin('course.branchId', 'courseBranch')
             .where('org.id = :orgId', { orgId })
             .andWhere('test.isActive = :isActive', { isActive: true })
+            .andWhere('test.isPersonalPractice = :isPersonalPractice', {
+                isPersonalPractice: false,
+            })
             .andWhere('test.createdAt < :monthEnd', { monthEnd })
             .andWhere(
                 '(test.examStartDate IS NULL OR test.examStartDate < :monthEnd)',
@@ -1674,7 +1677,6 @@ export class AdminInsightsReportsService {
             await this.buildScopedResultsQuery(orgId, branchId)
         )
             .innerJoin('result.user', 'user')
-            .innerJoin('result.test', 'test')
             .leftJoin('result.course', 'course')
             .leftJoin('user.branchId', 'userBranch')
             .andWhere('result.calculatedAt >= :start', { start })
@@ -1884,7 +1886,6 @@ export class AdminInsightsReportsService {
         const rows = await (
             await this.buildScopedResultsQuery(orgId, filters.branchId)
         )
-            .innerJoin('result.test', 'test')
             .leftJoin('result.course', 'course')
             .andWhere('result.calculatedAt >= :start', { start: window.start })
             .andWhere('result.calculatedAt < :end', { end: window.end })
@@ -2079,7 +2080,6 @@ export class AdminInsightsReportsService {
             await this.buildScopedResultsQuery(orgId, branchId)
         ).innerJoin('result.user', 'user')
             .leftJoin('user.branchId', 'userBranch')
-            .leftJoin('result.test', 'test')
             .leftJoin('result.course', 'course')
             .leftJoin('result.attempt', 'attempt')
             .andWhere('result.voidedByResetId IS NULL')
@@ -2530,7 +2530,11 @@ export class AdminInsightsReportsService {
         const query = this.resultRepository
             .createQueryBuilder('result')
             .leftJoin('result.orgId', 'org')
-            .where('org.id = :orgId', { orgId });
+            .leftJoin('result.test', 'test')
+            .where('org.id = :orgId', { orgId })
+            .andWhere(
+                '(test.isPersonalPractice = false OR test.isPersonalPractice IS NULL)',
+            );
 
         if (branchId) {
             query

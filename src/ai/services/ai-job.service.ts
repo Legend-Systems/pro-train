@@ -91,15 +91,4 @@ export class AiJobService {
         }
         return job;
     }
-
-    /**
-     * Lists recent jobs for an organisation.
-     */
-    async listForOrg(orgId: string, limit = 50): Promise<AiJob[]> {
-        return this.jobRepository.find({
-            where: { orgId },
-            order: { createdAt: 'DESC' },
-            take: Math.min(Math.max(limit, 1), 200),
-        });
-    }
 }

@@ -13,5 +13,6 @@ export class TestResultCreatedEvent {
         public readonly testTitle: string,
         public readonly orgId: string,
         public readonly branchId?: string,
+        public readonly isPersonalPractice: boolean = false,
     ) {}
 }

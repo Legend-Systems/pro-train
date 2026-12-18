@@ -2148,12 +2148,13 @@ export class CourseService {
             }
 
             const testsInCourse = await this.testRepository.find({
-                where: { courseId },
+                where: { courseId, isPersonalPractice: false },
                 select: {
                     testId: true,
                     title: true,
                     testType: true,
                     isActive: true,
+                    isPersonalPractice: true,
                 },
             });
             const courseTestIds = new Set(

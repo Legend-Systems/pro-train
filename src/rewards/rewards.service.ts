@@ -76,6 +76,7 @@ export interface TestResultXpParams {
     testTitle: string;
     orgId: string;
     branchId?: string;
+    isPersonalPractice?: boolean;
 }
 
 /**
@@ -204,6 +205,10 @@ export class RewardsService {
      * Non-blocking: callers should wrap in try/catch so result creation never fails.
      */
     async processTestResultXp(params: TestResultXpParams): Promise<void> {
+        if (params.isPersonalPractice) {
+            return;
+        }
+
         const sourceBase = {
             id: String(params.resultId),
             type: XP_SOURCE_TYPES.TEST_RESULT,

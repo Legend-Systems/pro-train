@@ -60,7 +60,6 @@ Authenticated with JWT (`JwtAuthGuard` + org/branch scope).
 | `POST` | `/admin/ai/accept-grade-suggestion` | `AiGradingService.applyGradeSuggestion` | **Writes** `answers` (apply or clear suggestions / final marks). |
 | `POST` | `/admin/ai/translation-post-edit` | `AiTranslationPostEditService` | Rewritten text in JSON only. Usage logged. |
 | `GET` | `/admin/ai/usage` | `AiUsageService` | **Read** `ai_usage`. |
-| `GET` | `/admin/ai/jobs` | `AiJobService` | **Read** `ai_jobs`. |
 
 **Related non-`/ai` endpoint:**
 

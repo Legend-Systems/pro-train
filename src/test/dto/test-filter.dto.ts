@@ -69,6 +69,21 @@ export class TestFilterDto {
     isActive?: boolean;
 
     @ApiProperty({
+        description: 'Filter to personal practice tests only (or exclude them)',
+        example: true,
+        required: false,
+        type: Boolean,
+    })
+    @IsOptional()
+    @Transform(({ value }: { value: unknown }) => {
+        if (value === true || value === 'true') return true;
+        if (value === false || value === 'false') return false;
+        return undefined;
+    })
+    @IsBoolean({ message: 'Personal practice filter must be a boolean' })
+    isPersonalPractice?: boolean;
+
+    @ApiProperty({
         description: 'Filter tests created after this date (ISO string)',
         example: '2025-01-01T00:00:00.000Z',
         required: false,

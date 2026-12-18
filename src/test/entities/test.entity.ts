@@ -22,6 +22,7 @@ import {
 import { Course } from '../../course/entities/course.entity';
 import { Organization } from '../../org/entities/org.entity';
 import { Branch } from '../../branch/entities/branch.entity';
+import { User } from '../../user/entities/user.entity';
 import { TestAttempt } from 'src/test_attempts/entities/test_attempt.entity';
 import { Result } from 'src/results/entities/result.entity';
 import { TrainingProgress } from 'src/training_progress/entities/training_progress.entity';
@@ -166,6 +167,44 @@ export class Test {
     @IsBoolean()
     isActive: boolean;
 
+    /**
+     * Owner-scoped AI practice quiz. Not an official exam type — training
+     * tests with this flag stay off catalogs, leaderboards, and KPIs for
+     * everyone except the owner and admins.
+     */
+    @Column({ default: false })
+    @Index()
+    @ApiProperty({
+        description:
+            'True when this training test is a private practice quiz for one learner',
+        example: false,
+        default: false,
+    })
+    @IsBoolean()
+    isPersonalPractice: boolean;
+
+    @Column({ type: 'varchar', length: 36, nullable: true })
+    @Index()
+    @ApiProperty({
+        description: 'Learner who owns this personal practice test',
+        required: false,
+        nullable: true,
+        example: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
+    })
+    @IsOptional()
+    ownerUserId?: string | null;
+
+    @Column({ type: 'int', nullable: true })
+    @Index()
+    @ApiProperty({
+        description: 'Official exam this practice test was generated from',
+        required: false,
+        nullable: true,
+        example: 42,
+    })
+    @IsOptional()
+    sourceTestId?: number | null;
+
     @CreateDateColumn()
     @ApiProperty({
         description: 'Test creation timestamp',
@@ -194,6 +233,26 @@ export class Test {
         required: false,
     })
     branchId?: Branch;
+
+    @ManyToOne(() => User, { nullable: true, onDelete: 'SET NULL' })
+    @JoinColumn({ name: 'ownerUserId', referencedColumnName: 'id' })
+    @ApiProperty({
+        description: 'Learner who owns this personal practice test',
+        type: () => User,
+        required: false,
+        nullable: true,
+    })
+    owner?: User | null;
+
+    @ManyToOne(() => Test, { nullable: true, onDelete: 'SET NULL' })
+    @JoinColumn({ name: 'sourceTestId', referencedColumnName: 'testId' })
+    @ApiProperty({
+        description: 'Official exam this practice test was generated from',
+        type: () => Test,
+        required: false,
+        nullable: true,
+    })
+    sourceTest?: Test | null;
 
     @ManyToOne(() => Course, { onDelete: 'CASCADE' })
     @JoinColumn({ name: 'courseId', referencedColumnName: 'courseId' })

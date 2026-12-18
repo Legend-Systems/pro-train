@@ -552,8 +552,12 @@ export class LeaderboardService {
                 .createQueryBuilder('result')
                 .leftJoinAndSelect('result.orgId', 'org')
                 .leftJoinAndSelect('result.branchId', 'branch')
+                .leftJoin('result.test', 'test')
                 .where('result.courseId = :courseId', { courseId })
                 .andWhere('result.userId = :userId', { userId })
+                .andWhere(
+                    '(test.isPersonalPractice = false OR test.isPersonalPractice IS NULL)',
+                )
                 .getMany();
 
             if (userResults.length === 0) {
